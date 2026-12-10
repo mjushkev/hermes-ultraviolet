@@ -1,5 +1,5 @@
 /**
- * Hermes Ultraviolet: warm near-black, one loud ultramarine blue, light Inter
+ * Hermes Ultraviolet: warm near-black, vivid violet, light Inter
  * headlines over Mona Sans text with IBM Plex Mono labels, tight corners,
  * flat panels, solid accent highlights, and a dithered wing over a new chat.
  *
@@ -36,18 +36,15 @@ const T = `:root:is([data-hermes-theme="${NAME}"], [data-hermes-theme^="${NAME}-
 
 /* ── Palette ─────────────────────────────────────────────────────────────── */
 
-// Dark is the reference. Light is derived from it: the same warm greys turned
-// over, and the ultramarine used at full strength, which reads 8.3:1 on the
-// light ground. In dark the brand blue is too deep for strokes (2.0:1 on the
-// ground), so `primary` (links and refs), focus rings, the streaming cursor and
-// selection use the reference's link blue there. Filled buttons keep the deep
-// blue in both modes: the redesigned shell paints them from its own brand token
-// (#0000F2), and the classic shell's loud fills deepen `primary` until white
-// text clears AA.
+// The classic light palette uses the default accent directly. Classic dark
+// uses a lighter violet for links and strokes against the near-black ground.
+const DEFAULT_ACCENT = '#8700FF'
+const BLUE_CHOICE = '--ultraviolet-blue-choice'
 const INK = {
   blue: '#0000F2',
   link: '#7FA2FF',
   linkHover: '#A9C0FF',
+  violetInk: '#C19AFF',
   attention: '#EDFF45'
 }
 
@@ -60,7 +57,7 @@ const DARK = {
   mutedForeground: '#A6A69E',
   popover: '#1B1B19',
   popoverForeground: '#F3F3EE',
-  primary: INK.link,
+  primary: INK.violetInk,
   primaryForeground: '#0A0A14',
   secondary: '#232321',
   secondaryForeground: '#F3F3EE',
@@ -68,10 +65,10 @@ const DARK = {
   accentForeground: '#F3F3EE',
   border: '#2F2F2C',
   input: '#3A3A36',
-  ring: INK.link,
-  midground: INK.link,
+  ring: INK.violetInk,
+  midground: INK.violetInk,
   midgroundForeground: '#0A0A14',
-  composerRing: INK.link,
+  composerRing: INK.violetInk,
   destructive: '#FF6B5E',
   destructiveForeground: '#141412',
   sidebarBackground: '#171715',
@@ -89,7 +86,7 @@ const LIGHT = {
   mutedForeground: '#5E5E57',
   popover: '#FBFBF8',
   popoverForeground: '#141412',
-  primary: INK.blue,
+  primary: DEFAULT_ACCENT,
   primaryForeground: '#FFFFFF',
   secondary: '#EAEAE4',
   secondaryForeground: '#141412',
@@ -97,10 +94,10 @@ const LIGHT = {
   accentForeground: '#141412',
   border: '#DCDCD5',
   input: '#CFCFC7',
-  ring: INK.blue,
-  midground: INK.blue,
+  ring: DEFAULT_ACCENT,
+  midground: DEFAULT_ACCENT,
   midgroundForeground: '#FFFFFF',
-  composerRing: INK.blue,
+  composerRing: DEFAULT_ACCENT,
   destructive: '#C8322F',
   destructiveForeground: '#FFFFFF',
   sidebarBackground: '#EFEFEA',
@@ -242,6 +239,7 @@ ${P} {
   --portal-shadow-workspace-highlight: none;
 
   /* Keep the selected hue, but soften its fills and keep text readable. */
+  --portal-raw-violet: ${DEFAULT_ACCENT};
   --ultraviolet-accent-source: var(--ultraviolet-custom-accent, var(--portal-raw-accent));
   --portal-surface-brand: oklch(from var(--ultraviolet-accent-source) calc(.24 + l * .28) calc(c * .60) h);
   --portal-text-on-brand: #F3F3EE;
@@ -262,6 +260,12 @@ ${P} {
   --artwork-image: linear-gradient(transparent);
   --portal-surface-stage-veil: transparent;
   --portal-surface-stage-veil-conversation: transparent;
+}
+
+/* Hermes uses no data-portal-accent attribute for both a fresh default and an
+   explicit Blue selection. Only an explicit selection restores the blue. */
+${P}:not([data-portal-accent]) {
+  --portal-raw-accent: var(${BLUE_CHOICE}, var(--portal-raw-violet));
 }
 
 /* Pages with a hero band (an agent, Account & Plan, Machines) keep a flat top,
@@ -955,7 +959,7 @@ function selectedAccent(root) {
   const custom = root.style.getPropertyValue(CUSTOM_ACCENT)
   if (isAccentHex(custom)) return custom
   const preset = getComputedStyle(root).getPropertyValue('--portal-raw-accent').trim()
-  return isAccentHex(preset) ? preset : INK.blue
+  return isAccentHex(preset) ? preset : DEFAULT_ACCENT
 }
 
 function wingPalette() {
@@ -1394,8 +1398,10 @@ const isPortalTheme = root => root.dataset.shell === 'portal' && isUltraviolet(r
 function accentPicker(ctx) {
   const root = document.documentElement
   const key = 'appearance.customAccent'
+  const blueKey = 'appearance.explicitBlue'
   const target = '.appearance-make-it-yours .discovery-theme-colors'
   let picked = ctx.storage.get(key, null)
+  let blue = ctx.storage.get(blueKey, false) === true
 
   const picker = document.createElement('span')
   picker.className = 'ultraviolet-accent-picker'
@@ -1414,6 +1420,8 @@ function accentPicker(ctx) {
     const active = isPortalTheme(root)
     if (active && isAccentHex(picked)) root.style.setProperty(CUSTOM_ACCENT, picked)
     else root.style.removeProperty(CUSTOM_ACCENT)
+    if (active && blue) root.style.setProperty(BLUE_CHOICE, 'var(--portal-raw-blue)')
+    else root.style.removeProperty(BLUE_CHOICE)
     if (!active) {
       picker.remove()
       return
@@ -1441,8 +1449,17 @@ function accentPicker(ctx) {
   })
   reset.addEventListener('click', clear)
   const preset = event => {
-    if (isPortalTheme(root) && event.target instanceof Element &&
-        event.target.closest('.discovery-theme-color')?.closest(target)) clear()
+    if (!isPortalTheme(root) || !(event.target instanceof Element)) return
+    const swatch = event.target.closest('.discovery-theme-color[data-accent]')
+    if (!swatch?.closest(target)) return
+    const nextBlue = swatch.getAttribute('data-accent') === 'blue'
+    if (blue !== nextBlue) {
+      blue = nextBlue
+      if (blue) ctx.storage.set(blueKey, true)
+      else ctx.storage.remove(blueKey)
+    }
+    if (isAccentHex(picked)) clear()
+    else sync()
   }
   document.addEventListener('click', preset)
   document.addEventListener('change', preset)
@@ -1463,6 +1480,7 @@ function accentPicker(ctx) {
     document.removeEventListener('change', preset)
     picker.remove()
     root.style.removeProperty(CUSTOM_ACCENT)
+    root.style.removeProperty(BLUE_CHOICE)
   }
 }
 
@@ -2291,7 +2309,7 @@ function landingTarget() {
 const THEME = {
   name: NAME,
   label: PLUGIN.name,
-  description: 'Warm near-black and one loud ultramarine, with Inter, Mona Sans and IBM Plex Mono',
+  description: 'Warm near-black and vivid violet, with Inter, Mona Sans and IBM Plex Mono',
   colors: LIGHT,
   darkColors: DARK,
   typography: TYPOGRAPHY,

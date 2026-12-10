@@ -565,6 +565,8 @@ assert.equal(plugin.id, 'hermes-ultraviolet')
 assert.equal(plugin.name, 'Hermes Ultraviolet')
 assert.equal(registered[0].id, 'ultraviolet')
 assert.equal(registered[0].data.label, plugin.name)
+assert.equal(registered[0].data.colors.primary, '#8700FF')
+assert.ok(registered[0].data.customCSS.includes('--portal-raw-violet: #8700FF;'))
 doc.documentElement.dataset.hermesTheme = 'ultramarine'
 assert.equal(doc.body.querySelectorAll('svg[data-ultraviolet-gf]').length, 0)
 

@@ -41,12 +41,12 @@ Use a current version of [Hermes Desktop](https://hermes-agent.nousresearch.com/
 
 ### Change the accent
 
-Go to **Settings → Appearance → Theme → Custom** next to the preset swatches. The picker previews any sRGB color and remembers the committed choice locally. Choose a built-in swatch or **Use preset** to return to the app’s accents. The wing, backdrop, and accents follow your choice.
+The default accent and the second swatch (**Violet**) are both **`#8700FF`**. The first swatch still selects Blue. Go to **Settings → Appearance → Theme → Custom** to preview any sRGB color. The picker remembers your choice locally. Select a swatch or **Use preset** to leave the custom color. The wing, backdrop, and accents follow your choice.
 
 ## Under the hood
 
 - The theme is a single [Desktop plugin](desktop/plugin.js) using CSS and a WebGL canvas. It reads the wing image from Hermes Desktop’s own bundle and ships the Gentleface SVG animations inline. Reduced-motion preferences are respected.
-- The plugin reads the Desktop UI state it needs for styling, icon placement, and the Device / Agent label. It saves only the custom accent through plugin storage. It does not send pointer or chat data anywhere. The theme uses Google Fonts for Inter and IBM Plex Mono, with offline fallbacks; Mona Sans comes from the app.
+- The plugin reads the Desktop UI state it needs for styling, icon placement, and the Device / Agent label. It stores the custom accent and whether you explicitly chose Blue. It does not send pointer or chat data anywhere. The theme uses Google Fonts for Inter and IBM Plex Mono, with offline fallbacks; Mona Sans comes from the app.
 - Run `node desktop/gentleface.test.mjs` to check the bundled icon mappings, hover lifecycle, and sizing rules. This is a direct GitHub install, not a catalog submission. Catalog validation flags the DOM hooks used by the custom picker, icon replacements, and landing label.
 
 ## Credits and license
