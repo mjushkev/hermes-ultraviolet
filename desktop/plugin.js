@@ -777,7 +777,7 @@ uniform float uRuffle;  // the ruffle's phase (radians)
 uniform vec3 uWave;     // backdrop wave drift x, y and travelling swell phase (radians)
 uniform float uTick;    // the dust's frame, six a second
 uniform vec3 uPointer;  // canvas px, presence 0..1
-uniform vec3 uTrail[8]; // continuous spring-chain trail (canvas px) and strength 0..1
+uniform vec4 uTrail[8]; // xy: captured point, z: opacity, w: link to the next older point
 uniform float uSpeed;   // eased pointer speed 0..1
 uniform float uLean;    // turn toward the pointer
 uniform vec2 uCentre;   // the middle of the feathers, canvas px
@@ -865,8 +865,6 @@ void main() {
   vec2 toPointer = at - uPointer.xy;
   float near = uPointer.z * smoothstep(220.0, 0.0, length(toPointer) * uCell);
   vec2 split = (vec2(0.5, 1.5) + normalize(toPointer + 0.001) * near * 5.5 + vec2(uSpeed * 4.5, 0.0)) / uCell;
-  // The pointer stirs subtle dust only while it moves; at rest it settles.
-  float stir = near * smoothstep(0.0, 0.35, uSpeed);
 
   float inWingZone = step(uWingClip.x, p.x) * step(uWingClip.y, p.y) * step(p.x, uWingClip.z) * step(p.y, uWingClip.w);
   vec3 d = vec3(0.0);
@@ -910,17 +908,18 @@ void main() {
   float field = clamp(mix(warped, swell, 0.26), 0.0, 1.0);
   float bands = smoothstep(0.18, 0.86, field);
 
-  // Continuous tapered pointer reveal using segment capsules (no separate blobs).
-  float revealRadius = clamp(minDim * 0.21, 115.0 / uCell, 225.0 / uCell);
-  float revealMask = uTrail[0].z * smoothstep(revealRadius, 0.0, length(at - uTrail[0].xy));
+  // Keep the pointer halo tighter than the original reveal scale used by the trail.
+  float trailRadius = clamp(minDim * 0.21, 115.0 / uCell, 225.0 / uCell);
+  float pointerRadius = trailRadius * 0.70;
+  float revealMask = uPointer.z * (1.0 - smoothstep(0.0, pointerRadius, length(at - uTrail[0].xy)));
   for (int i = 0; i < 7; i++) {
-    vec3 a = uTrail[i];
-    vec3 b = uTrail[i + 1];
-    if (max(a.z, b.z) <= 0.002) continue;
+    vec4 a = uTrail[i];
+    vec4 b = uTrail[i + 1];
+    if (a.w < 0.5) continue;
     float h;
     float dSeg = segDist(at, a.xy, b.xy, h);
     float w = mix(a.z, b.z, h);
-    float segR = revealRadius * (0.50 + 0.50 * w);
+    float segR = trailRadius * (0.14 + 0.30 * w);
     revealMask = max(revealMask, w * smoothstep(segR, 0.0, dSeg));
   }
   revealMask = revealMask * revealMask * (3.0 - 2.0 * revealMask);
@@ -941,7 +940,7 @@ void main() {
 
   // Ultra-subtle loose dust along a fast pointer wake.
   float grain = hash(floor(gl_FragCoord.xy) + uTick * 17.0);
-  if (d.b <= th && grain < stir * 0.008 * stageFade) col = vec4(uInk, 0.38 * invGain2);
+  if (d.b <= th && grain < near * uTrail[0].z * 0.008 * stageFade) col = vec4(uInk, 0.38 * invGain2);
 
   gl_FragColor = col;
 }
@@ -1041,7 +1040,14 @@ function createWing(ctx) {
   let lean = 0
   let cellSize = WING.cell
   const TRAIL_LEN = 8
-  const trail = Array.from({ length: TRAIL_LEN }, () => ({ x: 0, y: 0, z: 0 }))
+  const TRAIL_FADE_MS = 200
+  const TRAIL_SAMPLE_MS = TRAIL_FADE_MS / (TRAIL_LEN - 1)
+  const TRAIL_GAP_MS = 55
+  const TRAIL_JUMP_PX = 160
+  const trail = []
+  const trBuf = new Float32Array(TRAIL_LEN * 4)
+  let trailMoveAt = -Infinity
+  let trailStroke = 0
   let trailActive = false
 
   const compile = (type, source) => {
@@ -1186,27 +1192,23 @@ function createWing(ctx) {
     const wt = still ? 12 : (now - wingBorn) / 1000
     const wingReveal = still ? 1 : Math.min(1, wt / 1.8)
 
-    // Zero-lag head locked to the live pointer; trailing nodes stretch into a
-    // smooth curved ribbon during fast sweeps and contract back when at rest.
-    trail[0].x = pointer.tx
-    trail[0].y = pointer.ty
-    trail[0].z = still || !pointer.seen ? 0 : pointer.presence
-    const follow = still ? 1 : 1 - Math.pow(0.0018, dt)
-    for (let i = 1; i < TRAIL_LEN; i++) {
-      const prev = trail[i - 1]
-      const cur = trail[i]
-      cur.x += (prev.x - cur.x) * follow
-      cur.y += (prev.y - cur.y) * follow
-      const dist = Math.hypot(prev.x - cur.x, prev.y - cur.y)
-      const moving = Math.min(1, dist / 5)
-      const targetZ = still || !pointer.seen ? 0 : prev.z * (0.88 - i * 0.025) * (0.25 + 0.75 * moving)
-      cur.z += (targetZ - cur.z) * Math.min(1, follow * 1.4)
+    // Keep the head at the live pointer. Each older point stays on the path
+    // and expires by age, even if the cursor is still moving.
+    if (still) {
+      trail.length = 0
+      trailMoveAt = -Infinity
     }
-    const tailSpan = Math.hypot(trail[0].x - trail[TRAIL_LEN - 1].x, trail[0].y - trail[TRAIL_LEN - 1].y)
-    trailActive = !still && (pointer.speed > 0.02 || tailSpan > 2)
-    const trBuf = new Float32Array(TRAIL_LEN * 3)
-    for (let i = 0; i < TRAIL_LEN; i++) {
-      trBuf.set([trail[i].x / cell, trail[i].y / cell, trail[i].z], i * 3)
+    while (trail.length && now - trail.at(-1).at >= TRAIL_FADE_MS) trail.pop()
+    const opacity = at => Math.max(0, 1 - Math.max(0, now - at) / TRAIL_FADE_MS)
+    const headOpacity = opacity(trailMoveAt)
+    trailActive = headOpacity > 0 || trail.length > 0
+    trBuf.fill(0)
+    trBuf.set([pointer.tx / cell, pointer.ty / cell, headOpacity,
+      headOpacity > 0 && trail[0]?.stroke === trailStroke ? 1 : 0])
+    for (let i = 0; i < trail.length; i++) {
+      const point = trail[i]
+      const link = trail[i + 1]?.stroke === point.stroke ? 1 : 0
+      trBuf.set([point.x / cell, point.y / cell, opacity(point.at), link], (i + 1) * 4)
     }
 
     gl.viewport(0, 0, canvas.width, canvas.height)
@@ -1223,7 +1225,7 @@ function createWing(ctx) {
     gl.uniform3f(at.uWave, (64 + t * 0.14) % 2048, (32 + t * 0.10) % 2048, phase(0.55))
     gl.uniform1f(at.uTick, Math.floor(t * 6) % 4096)
     gl.uniform3f(at.uPointer, pointer.x / cell, pointer.y / cell, pointer.presence)
-    gl.uniform3fv(at.uTrail, trBuf)
+    gl.uniform4fv(at.uTrail, trBuf)
     gl.uniform1f(at.uSpeed, still ? 0 : Math.min(1, pointer.speed))
     gl.uniform1f(at.uLean, lean)
     gl.uniform2f(at.uCentre, wLayout ? wLayout.cx / cell : 0, wLayout ? wLayout.cy / cell : 0)
@@ -1297,24 +1299,31 @@ function createWing(ctx) {
       pointer.x = x
       pointer.y = y
       pointer.seen = 1
-      for (const node of trail) {
-        node.x = x
-        node.y = y
-        node.z = 0
-      }
     }
     const dt = Math.max(8, now - (pointer.mt || now - 16))
-    const v = Math.hypot(x - pointer.tx, y - pointer.ty) / dt // px per ms
+    const distance = Math.hypot(x - pointer.tx, y - pointer.ty)
+    if (!inside || motion.matches) trailMoveAt = -Infinity
+    else if (distance > 0) {
+      if (now - trailMoveAt > TRAIL_GAP_MS || distance > TRAIL_JUMP_PX) trailStroke++
+      const latest = trail[0]
+      if (latest?.stroke !== trailStroke || now - latest.at >= TRAIL_SAMPLE_MS) {
+        trail.unshift({ x, y, at: now, stroke: trailStroke })
+        if (trail.length >= TRAIL_LEN) trail.pop()
+      }
+      trailMoveAt = now
+      trailActive = true
+    }
     pointer.mt = now
     pointer.tx = x
     pointer.ty = y
-    pointer.speed = Math.min(1.2, Math.max(pointer.speed, v / 2.2))
-    trailActive = inside && !motion.matches
+    pointer.speed = Math.min(1.2, Math.max(pointer.speed, distance / dt / 2.2))
+
     if (!raf) draw(now)
   }
 
   const onLeave = () => {
     pointer.target = 0
+    trailMoveAt = -Infinity
   }
 
   const onLost = event => {

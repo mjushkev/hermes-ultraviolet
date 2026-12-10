@@ -588,7 +588,7 @@ assert.ok(themeCss.includes('anchor-name: --portal-toast-floor, --ultraviolet-co
 assert.ok(themeCss.includes('--portal-surface-stage-veil-conversation: transparent;'), 'active-chat veil is transparent so backdrop shows through')
 assert.ok(themeCss.includes(".portal-sidebar {\n  background: color-mix("), 'chats sidebar is translucent so backdrop extends into it')
 assert.ok(src.includes('uniform float uWingVis;') && src.includes('uniform float uWingReveal;'), 'shader exposes separate wing visibility/reveal uniforms')
-assert.ok(src.includes('uniform vec3 uWave;') && src.includes('uniform vec3 uTrail[8];') && src.includes('float segDist('), 'shader exposes continuous capsule trail and domain-warped wave')
+assert.ok(src.includes('uniform vec3 uWave;') && src.includes('uniform vec4 uTrail[8];') && src.includes('float segDist('), 'shader exposes the sampled capsule trail and domain-warped wave')
 assert.ok(src.includes('uniform vec4 uWingClip;'), 'shader clips wing to new-chat landing stage')
 assert.ok(!src.includes('uRipple'), 'ripple effect must be removed')
 assert.ok(!src.includes('uDock'), 'shader composer cutout shadow must be removed')
