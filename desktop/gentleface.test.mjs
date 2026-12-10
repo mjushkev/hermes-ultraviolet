@@ -589,6 +589,12 @@ assert.ok(themeCss.includes('--portal-surface-stage-veil-conversation: transpare
 assert.ok(themeCss.includes(".portal-sidebar {\n  background: color-mix("), 'chats sidebar is translucent so backdrop extends into it')
 assert.ok(src.includes('uniform float uWingVis;') && src.includes('uniform float uWingReveal;'), 'shader exposes separate wing visibility/reveal uniforms')
 assert.ok(src.includes('uniform vec3 uWave;') && src.includes('uniform vec4 uTrail[8];') && src.includes('float segDist('), 'shader exposes the sampled capsule trail and domain-warped wave')
+assert.ok(src.includes('uniform float uHalo;') && src.includes('HALO_FADE_MS = 180'), 'cursor halo fades smoothly in 180 ms when pointer is still')
+assert.ok(src.includes('uniform float uGlowSpeed;'), 'cursor glow uses latched movement speed so fade never drops out early')
+assert.ok(src.includes('vec2 fluidFlow = vec2(0.0);'), 'shader applies subtle fluid wake advection behind cursor motion')
+const fragSrc = src.match(/const WING_FRAGMENT = `([\s\S]*?)`/)[1]
+assert.ok(!/smoothstep\(\s*[^,]+,\s*0(?:\.0)?\s*,/.test(fragSrc), 'GLSL ES 1.00 forbids smoothstep(edge0, edge1, x) with edge0 >= edge1')
+assert.ok(!/\bpow\s*\(/.test(fragSrc), 'avoid undefined GLSL ES 1.00 pow(0.0, y)')
 assert.ok(src.includes('uniform vec4 uWingClip;'), 'shader clips wing to new-chat landing stage')
 assert.ok(!src.includes('uRipple'), 'ripple effect must be removed')
 assert.ok(!src.includes('uDock'), 'shader composer cutout shadow must be removed')

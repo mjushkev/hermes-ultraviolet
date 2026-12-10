@@ -777,6 +777,8 @@ uniform float uRuffle;  // the ruffle's phase (radians)
 uniform vec3 uWave;     // backdrop wave drift x, y and travelling swell phase (radians)
 uniform float uTick;    // the dust's frame, six a second
 uniform vec3 uPointer;  // canvas px, presence 0..1
+uniform float uHalo;    // 0..1 cursor halo strength (fades out when cursor is still)
+uniform float uGlowSpeed; // 0..1 latched movement speed for cursor glow brightness
 uniform vec4 uTrail[8]; // xy: captured point, z: opacity, w: link to the next older point
 uniform float uSpeed;   // eased pointer speed 0..1
 uniform float uLean;    // turn toward the pointer
@@ -863,8 +865,10 @@ void main() {
 
   // The pointer lens: inks split apart radially around it and the dots fill in.
   vec2 toPointer = at - uPointer.xy;
-  float near = uPointer.z * smoothstep(220.0, 0.0, length(toPointer) * uCell);
-  vec2 split = (vec2(0.5, 1.5) + normalize(toPointer + 0.001) * near * 5.5 + vec2(uSpeed * 4.5, 0.0)) / uCell;
+  float toLen = length(toPointer);
+  float near = uPointer.z * (1.0 - smoothstep(0.0, 220.0, toLen * uCell));
+  vec2 toDir = toLen > 0.001 ? toPointer / toLen : vec2(0.0);
+  vec2 split = (vec2(0.5, 1.5) + toDir * near * 5.5 + vec2(uSpeed * 4.5, 0.0)) / uCell;
 
   float inWingZone = step(uWingClip.x, p.x) * step(uWingClip.y, p.y) * step(p.x, uWingClip.z) * step(p.y, uWingClip.w);
   vec3 d = vec3(0.0);
@@ -894,24 +898,14 @@ void main() {
 
   // Consistent, low-key ordered-dither wave backdrop across the whole workspace:
   // domain-warped fBm + gentle travelling swell (no dead voids or blotches),
-  // with a subtle continuous capsule-trail pointer reveal.
+  // with a wider capsule trail, a cursor halo that fades when still, and a
+  // subtle viscous fluid wake advecting the waves behind cursor motion.
   float minDim = max(min(uRes.x, uRes.y), 1.0);
-  vec2 uv = at / minDim;
-  vec2 pWave = uv * 2.15;
-  vec2 q1 = vec2(
-    fbm(pWave + vec2(uWave.x * 0.55, -uWave.y * 0.42)),
-    fbm(pWave + vec2(4.2 - uWave.y * 0.46, 1.7 + uWave.x * 0.38))
-  );
-  float warped = fbm(pWave + q1 * 1.1 + vec2(uWave.x * 0.30, uWave.y * 0.22));
-  float swell = 0.5 + 0.5 * sin(uv.x * 3.4 - uv.y * 2.1 + uWave.z + q1.x * 2.8);
-  // Gentle contrast curve (~0.9) so wave bands read smoothly everywhere without clumping.
-  float field = clamp(mix(warped, swell, 0.26), 0.0, 1.0);
-  float bands = smoothstep(0.18, 0.86, field);
-
-  // Keep the pointer halo tighter than the original reveal scale used by the trail.
-  float trailRadius = clamp(minDim * 0.21, 115.0 / uCell, 225.0 / uCell);
-  float pointerRadius = trailRadius * 0.70;
-  float revealMask = uPointer.z * (1.0 - smoothstep(0.0, pointerRadius, length(at - uTrail[0].xy)));
+  float trailRadius = clamp(minDim * 0.23, 125.0 / uCell, 245.0 / uCell);
+  float haloStrength = uPointer.z * uHalo;
+  float pointerRadius = trailRadius * 0.78 * (0.65 + 0.35 * uHalo);
+  float revealMask = haloStrength * (1.0 - smoothstep(0.0, max(pointerRadius, 0.001), length(at - uTrail[0].xy)));
+  vec2 fluidFlow = vec2(0.0);
   for (int i = 0; i < 7; i++) {
     vec4 a = uTrail[i];
     vec4 b = uTrail[i + 1];
@@ -919,28 +913,64 @@ void main() {
     float h;
     float dSeg = segDist(at, a.xy, b.xy, h);
     float w = mix(a.z, b.z, h);
-    float segR = trailRadius * (0.14 + 0.30 * w);
-    revealMask = max(revealMask, w * smoothstep(segR, 0.0, dSeg));
+    float segR = trailRadius * (0.24 + 0.44 * w);
+    revealMask = max(revealMask, w * (1.0 - smoothstep(0.0, max(segR, 0.001), dSeg)));
+
+    // Subtle fluid advection + lateral curl along each moving trail segment.
+    vec2 seg = a.xy - b.xy;
+    float segLen = length(seg);
+    if (segLen > 0.5) {
+      vec2 dir = seg / segLen;
+      vec2 perp = vec2(-dir.y, dir.x);
+      vec2 closest = mix(a.xy, b.xy, h);
+      vec2 rel = at - closest;
+      float fluidR = segR * 1.45;
+      float falloff = (1.0 - smoothstep(0.0, max(fluidR, 0.001), dSeg)) * w;
+      float vel = clamp(segLen * uCell / 28.0, 0.15, 1.0);
+      float side = dot(rel, perp) / max(fluidR, 1.0);
+      vec2 curl = dir * (0.14 - 0.18 * side * side) + perp * (side * 0.11);
+      fluidFlow += curl * falloff * vel;
+    }
   }
+  float flowMag = length(fluidFlow);
+  if (flowMag > 0.28) fluidFlow *= 0.28 / flowMag;
   revealMask = revealMask * revealMask * (3.0 - 2.0 * revealMask);
 
-  float halo = uWingVis > 0.001
-    ? exp(-pow(length((at - uCentre) / max(uWing * vec2(0.55, 0.7), vec2(1.0))), 2.0)) * uWingVis * inWingZone
-    : 0.0;
+  vec2 uv = at / minDim;
+  vec2 pWave = uv * 2.15 - fluidFlow * 0.65;
+  vec2 q1 = vec2(
+    fbm(pWave + vec2(uWave.x * 0.55, -uWave.y * 0.42)),
+    fbm(pWave + vec2(4.2 - uWave.y * 0.46, 1.7 + uWave.x * 0.38))
+  );
+  float warped = fbm(pWave + q1 * 1.1 - fluidFlow * 0.45 + vec2(uWave.x * 0.30, uWave.y * 0.22));
+  float swell = 0.5 + 0.5 * sin(uv.x * 3.4 - uv.y * 2.1 + uWave.z + q1.x * 2.8 - dot(fluidFlow, vec2(2.2, -1.6)));
+  // Gentle contrast curve (~0.9) so wave bands read smoothly everywhere without clumping.
+  float field = clamp(mix(warped, swell, 0.26), 0.0, 1.0);
+  float bands = smoothstep(0.18, 0.86, field);
+
+  float halo = 0.0;
+  if (uWingVis > 0.001) {
+    vec2 hVec = (at - uCentre) / max(uWing * vec2(0.55, 0.7), vec2(1.0));
+    halo = exp(-dot(hVec, hVec)) * uWingVis * inWingZone;
+  }
   float stageFade = clamp(uReveal * 1.5, 0.0, 1.0);
 
-  // Dark, restrained passive density (5%..21%) lifted gently under the pointer reveal & wake.
-  float passiveWave = 0.05 + bands * 0.16;
-  float revealedWave = revealMask * (0.045 + bands * 0.16);
+  // Scale cursor effect brightness proportionally to latched movement speed so
+  // the glow never drops out before its fade-out finishes.
+  float speedScale = mix(0.14, 1.0, clamp(uGlowSpeed, 0.0, 1.0));
+  float revealStrength = revealMask * speedScale;
+
+  // Balanced ordered-dither backdrop lifted in proportion to cursor speed.
+  float passiveWave = 0.075 + bands * 0.19;
+  float revealedWave = revealStrength * (0.055 + bands * 0.20);
   float mist = (passiveWave + halo * 0.06 + revealedWave) * stageFade;
-  // Keep passive dots dark and calm; brighten mildly where the pointer reveals the wave.
   float invGain2 = 1.0 / (uGain * uGain);
-  float mistAlpha = mix(0.24, 0.43, clamp(revealMask * 0.85, 0.0, 1.0)) * invGain2;
+  float mistAlpha = mix(0.32, 0.56, clamp(revealStrength * 0.9, 0.0, 1.0)) * invGain2;
   if (d.b <= th && mist > th && red <= th && green <= th) col = vec4(uInk, mistAlpha);
 
-  // Ultra-subtle loose dust along a fast pointer wake.
+  // Subtle loose dust scaled by cursor speed along the moving wake.
   float grain = hash(floor(gl_FragCoord.xy) + uTick * 17.0);
-  if (d.b <= th && grain < near * uTrail[0].z * 0.008 * stageFade) col = vec4(uInk, 0.38 * invGain2);
+  if (d.b <= th && grain < near * uTrail[0].z * speedScale * 0.01 * stageFade) col = vec4(uInk, 0.44 * invGain2);
 
   gl_FragColor = col;
 }
@@ -1036,11 +1066,12 @@ function createWing(ctx) {
   let lastWingLayout = null
   const off = []
   // The pointer, in CSS px relative to the stage, eased toward where it is.
-  const pointer = { x: 0, y: 0, tx: 0, ty: 0, presence: 0, target: 0, speed: 0, seen: 0, lx: 0, ly: 0, lt: 0 }
+  const pointer = { x: 0, y: 0, tx: 0, ty: 0, presence: 0, target: 0, speed: 0, glowSpeed: 0, seen: 0, lx: 0, ly: 0, lt: 0 }
   let lean = 0
   let cellSize = WING.cell
   const TRAIL_LEN = 8
   const TRAIL_FADE_MS = 200
+  const HALO_FADE_MS = 180
   const TRAIL_SAMPLE_MS = TRAIL_FADE_MS / (TRAIL_LEN - 1)
   const TRAIL_GAP_MS = 55
   const TRAIL_JUMP_PX = 160
@@ -1095,7 +1126,7 @@ function createWing(ctx) {
     // Seed a 1x1 transparent texture so the mist renders cleanly before wing art loads.
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 0]))
     upload()
-    const names = ['uArt', 'uRes', 'uCell', 'uAnchor', 'uWing', 'uPivot', 'uUsed', 'uPhase', 'uRuffle', 'uWave', 'uTick', 'uPointer', 'uTrail', 'uSpeed', 'uLean', 'uCentre', 'uReveal', 'uWingReveal', 'uWingVis', 'uWingClip', 'uInk', 'uRed', 'uGreen', 'uGain']
+    const names = ['uArt', 'uRes', 'uCell', 'uAnchor', 'uWing', 'uPivot', 'uUsed', 'uPhase', 'uRuffle', 'uWave', 'uTick', 'uPointer', 'uHalo', 'uGlowSpeed', 'uTrail', 'uSpeed', 'uLean', 'uCentre', 'uReveal', 'uWingReveal', 'uWingVis', 'uWingClip', 'uInk', 'uRed', 'uGreen', 'uGain']
     at = Object.fromEntries(names.map(n => [n, gl.getUniformLocation(program, n)]))
     gl.uniform1i(at.uArt, 0)
   }
@@ -1197,11 +1228,14 @@ function createWing(ctx) {
     if (still) {
       trail.length = 0
       trailMoveAt = -Infinity
+      pointer.glowSpeed = 0
     }
     while (trail.length && now - trail.at(-1).at >= TRAIL_FADE_MS) trail.pop()
     const opacity = at => Math.max(0, 1 - Math.max(0, now - at) / TRAIL_FADE_MS)
     const headOpacity = opacity(trailMoveAt)
-    trailActive = headOpacity > 0 || trail.length > 0
+    const rawHalo = still ? 0 : Math.max(0, 1 - Math.max(0, now - trailMoveAt) / HALO_FADE_MS)
+    const haloOpacity = rawHalo * rawHalo * (3 - 2 * rawHalo)
+    trailActive = headOpacity > 0 || haloOpacity > 0 || trail.length > 0 || (!still && pointer.speed > 0.01)
     trBuf.fill(0)
     trBuf.set([pointer.tx / cell, pointer.ty / cell, headOpacity,
       headOpacity > 0 && trail[0]?.stroke === trailStroke ? 1 : 0])
@@ -1225,6 +1259,8 @@ function createWing(ctx) {
     gl.uniform3f(at.uWave, (64 + t * 0.14) % 2048, (32 + t * 0.10) % 2048, phase(0.55))
     gl.uniform1f(at.uTick, Math.floor(t * 6) % 4096)
     gl.uniform3f(at.uPointer, pointer.x / cell, pointer.y / cell, pointer.presence)
+    gl.uniform1f(at.uHalo, haloOpacity)
+    gl.uniform1f(at.uGlowSpeed, still ? 0 : Math.min(1, pointer.glowSpeed))
     gl.uniform4fv(at.uTrail, trBuf)
     gl.uniform1f(at.uSpeed, still ? 0 : Math.min(1, pointer.speed))
     gl.uniform1f(at.uLean, lean)
@@ -1302,27 +1338,35 @@ function createWing(ctx) {
     }
     const dt = Math.max(8, now - (pointer.mt || now - 16))
     const distance = Math.hypot(x - pointer.tx, y - pointer.ty)
-    if (!inside || motion.matches) trailMoveAt = -Infinity
-    else if (distance > 0) {
-      if (now - trailMoveAt > TRAIL_GAP_MS || distance > TRAIL_JUMP_PX) trailStroke++
+    if (!inside || motion.matches) {
+      trailMoveAt = -Infinity
+      pointer.glowSpeed = 0
+    } else if (distance > 0) {
+      const gap = now - trailMoveAt > TRAIL_GAP_MS || distance > TRAIL_JUMP_PX
+      if (gap) trailStroke++
       const latest = trail[0]
       if (latest?.stroke !== trailStroke || now - latest.at >= TRAIL_SAMPLE_MS) {
         trail.unshift({ x, y, at: now, stroke: trailStroke })
         if (trail.length >= TRAIL_LEN) trail.pop()
       }
+      const instSpeed = Math.min(1, distance / dt / 1.8)
+      if (gap || now - trailMoveAt > HALO_FADE_MS) pointer.glowSpeed = instSpeed
+      else if (instSpeed > pointer.glowSpeed) pointer.glowSpeed += (instSpeed - pointer.glowSpeed) * 0.65
+      else pointer.glowSpeed += (instSpeed - pointer.glowSpeed) * Math.min(1, dt / 90)
       trailMoveAt = now
       trailActive = true
     }
     pointer.mt = now
     pointer.tx = x
     pointer.ty = y
-    pointer.speed = Math.min(1.2, Math.max(pointer.speed, distance / dt / 2.2))
+    pointer.speed = Math.min(1.2, Math.max(pointer.speed, distance / dt / 1.8))
 
     if (!raf) draw(now)
   }
 
   const onLeave = () => {
     pointer.target = 0
+    pointer.glowSpeed = 0
     trailMoveAt = -Infinity
   }
 
