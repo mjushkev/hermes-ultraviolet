@@ -1,7 +1,7 @@
-name: hermes-ultramarine
-version: "0.1.1"
-description: "A Hermes Desktop theme in warm near-black and one loud ultramarine blue, with Inter and IBM Plex Mono, tight 5px corners and a dithered wing on the new chat. Unofficial; not affiliated with Nous Research."
-author: Adolanium
+name: hermes-ultraviolet
+version: "0.2.0"
+description: "Hermes Ultraviolet: an unofficial Hermes Desktop theme with a pointer-reactive dithered backdrop, Gentleface hover icons, translucent chat surfaces, and custom accent colors."
+author: "Adolanium and mjushkev"
 manifest_version: 1
 kind: standalone
 requires_hermes: ">=0.22.2"
