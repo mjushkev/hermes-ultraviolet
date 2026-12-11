@@ -534,15 +534,17 @@ const standaloneIcon = doc.createElement('svg')
 standaloneIcon.setAttribute('data-pixel-icon', 'mic')
 standaloneDiv.append(standaloneIcon)
 
+const globalNav = doc.createElement('nav')
+globalNav.setAttribute('data-slot', 'global-nav')
+globalNav.append(btnAgents, btnConnections, btnMarket)
+const sidebar = doc.createElement('aside')
+sidebar.setAttribute('class', 'portal-sidebar')
+sidebar.append(btnNewChat, btnProject)
+
 doc.body.append(
   wc,
-  btnAgents,
-  btnConnections,
-  btnMarket,
-  btnNewChat,
-  btnProject,
-  btnSend,
-  btnMic,
+  globalNav,
+  sidebar,
   rowBilling.b,
   rowProviders.b,
   rowAppearance.b,
@@ -553,10 +555,6 @@ doc.body.append(
   rowAdvanced.b,
   rowMemory.b,
   rowUsage.b,
-  btnEye1,
-  btnEye2,
-  btnSpinner,
-  standaloneDiv
 )
 
 doc.documentElement.dataset.hermesTheme = 'default'
@@ -578,8 +576,7 @@ assert.ok(themeCss.includes('[data-window-controls] > button .codicon'), 'window
 assert.ok(themeCss.includes('.portal-composer-send .ultraviolet-gf-icon'), 'send button centering/size CSS must exist')
 assert.ok(themeCss.includes('.portal-composer-mic .ultraviolet-gf-icon'), 'mic button centering/size CSS must exist')
 assert.ok(themeCss.includes("[data-slot='global-nav'] .portal-nav-row-icon"), 'sidebar icon enlargement CSS must exist')
-assert.ok(themeCss.includes('.settings-home-row .settings-home-row-icon'), 'settings home category icon size CSS must exist')
-assert.ok(themeCss.includes("[data-tour='overlay-nav'] button > :is(.ultraviolet-gf-icon, [data-pixel-icon], .codicon)"), 'settings rail category icon size CSS must exist')
+
 // The viewport backdrop survives navigation while the wing stays landing-only.
 assert.ok(src.includes('position:fixed;inset:0;z-index:-1;'), 'one viewport backdrop renders below shell content')
 assert.ok(themeCss.includes("[data-slot='global-nav'], [data-chat-surface], [data-slot='page-toolbar']"), 'rail, chat, and page toolbar let the backdrop through')
@@ -622,6 +619,7 @@ const composerDock = doc.createElement('div')
 composerDock.setAttribute('data-slot', 'composer-dock')
 const composerRoot = doc.createElement('div')
 composerRoot.setAttribute('data-slot', 'composer-root')
+composerRoot.append(btnSend, btnMic, btnEye1, btnEye2, btnSpinner, standaloneDiv)
 composerDock.append(composerRoot)
 chatSurface.append(composerDock)
 doc.body.append(activeAgentGroup, chatSurface)
@@ -635,6 +633,29 @@ const landingEl = composerDock.querySelector('[data-ultraviolet-landing-target="
 assert.ok(landingEl, 'landing device/agent label must mount on new chat')
 assert.equal(landingEl.children[0].textContent, 'MJ_Desktop')
 assert.equal(landingEl.children[2].textContent, 'Hermes')
+
+// Neither inline nor portaled menus may mount animated rows on a new chat.
+const assertStockMenu = (parent, attr, value, role) => {
+  const menu = doc.createElement('div')
+  menu.setAttribute(attr, value)
+  if (role) menu.setAttribute('role', role)
+  parent.append(menu)
+  for (let batch = 0; batch < 2; batch++) {
+    const row = doc.createElement('button')
+    const glyph = doc.createElement('i')
+    glyph.setAttribute('class', 'codicon codicon-terminal')
+    row.append(glyph)
+    menu.append(row)
+    flushRaf()
+    assert.equal(!!row.querySelector('svg[data-ultraviolet-gf]'), false, `${value} rows must stay native`)
+    assert.equal(glyph.hasAttribute('data-ultraviolet-gf-hidden'), false)
+    row.remove()
+  }
+  menu.remove()
+}
+assertStockMenu(composerRoot, 'data-slot', 'composer-completion-drawer', 'listbox')
+assertStockMenu(doc.body, 'data-model-picker-portal', 'true', 'dialog')
+assertStockMenu(sidebar, 'data-slot', 'dropdown-menu-content', 'menu')
 
 // A split landing must not borrow or cache the other composer's sidebar label.
 const otherSurface = doc.createElement('div')
@@ -670,6 +691,10 @@ flushRaf()
 chatSurface.removeAttribute('data-chat-landing')
 flushRaf()
 assert.equal(composerDock.querySelector('[data-ultraviolet-landing-target="1"]'), null, 'landing label must disappear once chat is sent')
+assert.equal(btnMic.querySelector('svg[data-ultraviolet-gf]'), null, 'existing chats use native composer icons')
+assert.equal(iconMic.hasAttribute('data-ultraviolet-gf-hidden'), false)
+assert.ok(btnProject.querySelector('svg[data-ultraviolet-gf]'), 'sidebar icons remain animated in existing chats')
+assertStockMenu(composerRoot, 'data-slot', 'composer-completion-drawer', 'listbox')
 // Returning to new chat restores it.
 chatSurface.setAttribute('data-chat-landing', 'true')
 flushRaf()
@@ -699,17 +724,12 @@ assert.equal(gfSend?.getAttribute('data-ultraviolet-gf'), 'arrow-up-flap')
 assert.equal(gfMic?.getAttribute('data-ultraviolet-gf'), 'mic-level')
 assert.equal(gfMic._paused, true, 'idle static on mount')
 
-// Settings category icons mapped accurately; unmapped pixel icon stays original.
-assert.equal(rowBilling.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'credit-card-swipe')
-assert.equal(rowProviders.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'sparkles-spark')
-assert.equal(rowAppearance.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'sun-moon')
-assert.equal(rowNotif.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'bell-ring')
-assert.equal(rowSessions.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'archive-file')
-assert.equal(rowAbout.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'info-drop')
-assert.equal(rowDocs.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'files-fan')
-assert.equal(rowAdvanced.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'settings-ratchet')
-assert.equal(rowMemory.b.querySelector('svg[data-ultraviolet-gf]')?.getAttribute('data-ultraviolet-gf'), 'brain-pulse')
-assert.equal(rowUsage.b.querySelector('svg[data-ultraviolet-gf]'), null, 'coins has no Gentleface equivalent and stays original')
+// Settings icons always stay native, even when a new chat sits behind the route.
+for (const row of [rowBilling, rowProviders, rowAppearance, rowNotif, rowSessions, rowAbout, rowDocs, rowAdvanced, rowMemory, rowUsage]) {
+  assert.equal(row.b.querySelector('svg[data-ultraviolet-gf]'), null)
+  assert.equal(row.s.hasAttribute('data-ultraviolet-gf-hidden'), false)
+}
+assert.ok(!themeCss.includes('.settings-home-row .settings-home-row-icon'), 'settings keep native icon sizes')
 
 // Excluded spinner and standalone icon remain untouched.
 assert.equal(btnSpinner.querySelector('svg[data-ultraviolet-gf]'), null)
@@ -743,6 +763,16 @@ iconMic.setAttribute('data-pixel-icon', 'loader')
 flushRaf()
 assert.equal(btnMic.querySelector('svg[data-ultraviolet-gf]'), null)
 assert.equal(iconMic.hasAttribute('data-ultraviolet-gf-hidden'), false)
+
+// An overlay route may cover a still-mounted landing. Restore stock icons there
+// until it closes, but do not touch the persistent Chats/Agents sidebar.
+doc.documentElement.setAttribute('data-route-covered', '')
+flushRaf()
+assert.equal(!!btnSend.querySelector('svg[data-ultraviolet-gf]'), false)
+assert.ok(btnNewChat.querySelector('svg[data-ultraviolet-gf]'))
+doc.documentElement.removeAttribute('data-route-covered')
+flushRaf()
+assert.ok(btnSend.querySelector('svg[data-ultraviolet-gf]'))
 
 // Cleanup on theme deactivation and plugin disposal.
 doc.documentElement.dataset.hermesTheme = 'other'

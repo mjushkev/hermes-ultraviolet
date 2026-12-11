@@ -615,34 +615,14 @@ ${P} .portal-sidebar :is(.portal-project-actions, .portal-agent-actions, .portal
   font-size: 1.0625rem !important;
 }
 
-/* Settings category icons (Settings Home rows and Settings navigation rail). */
-${P} .settings-home-row .settings-home-row-icon,
-${T} .settings-home-row .settings-home-row-icon {
-  width: 1.25rem;
-  height: 1.25rem;
-  font-size: 1.25rem;
-}
-${P} [data-tour='overlay-nav'] button > :is(.ultraviolet-gf-icon, [data-pixel-icon], .codicon),
-${T} [data-tour='overlay-nav'] button > :is(.ultraviolet-gf-icon, [data-pixel-icon], .codicon) {
-  width: 1.2rem;
-  height: 1.2rem;
-  font-size: 1.2rem;
-}
-${P} [data-tour='overlay-nav'] button > :is(.ultraviolet-gf-icon, [data-pixel-icon], .codicon)[class~='size-3.5'],
-${T} [data-tour='overlay-nav'] button > :is(.ultraviolet-gf-icon, [data-pixel-icon], .codicon)[class~='size-3.5'] {
-  width: 1.0625rem;
-  height: 1.0625rem;
-  font-size: 1.0625rem;
-}
-
 /* Composer send and dictate buttons: larger icons with optical centering for
    Gentleface's 15x15-in-16x16 viewBox coordinates. */
-${P} [data-portal-composer] .portal-composer-send {
+${P} [data-portal-composer] .portal-composer-send:has(.ultraviolet-gf-icon) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-${P} [data-portal-composer] .portal-composer-send :is(.ultraviolet-gf-icon, .codicon, [data-pixel-icon]) {
+${P} [data-portal-composer] .portal-composer-send .ultraviolet-gf-icon {
   width: 1.375rem;
   height: 1.375rem;
   font-size: 1.375rem !important;
@@ -650,7 +630,7 @@ ${P} [data-portal-composer] .portal-composer-send :is(.ultraviolet-gf-icon, .cod
 ${P} [data-portal-composer] .portal-composer-send .ultraviolet-gf-icon[data-ultraviolet-gf='arrow-up-flap'] {
   transform: translate(3.125%, 3.125%);
 }
-${P} [data-portal-composer] .portal-composer-mic :is(.ultraviolet-gf-icon, .codicon, [data-pixel-icon]) {
+${P} [data-portal-composer] .portal-composer-mic .ultraviolet-gf-icon {
   width: 1.25rem;
   height: 1.25rem;
   font-size: 1.25rem !important;
@@ -1850,6 +1830,10 @@ const GENTLEFACE_SETTINGS_PIXEL_ALIASES = Object.freeze({
 const GF_CONTROL_SELECTOR =
   'button, a, [role="button"], [role="menuitem"], [role="tab"], [role="option"], [role="treeitem"], [role="switch"], [role="checkbox"], [role="radio"], summary, label'
 const GF_ICON_SELECTOR = '.codicon, [data-pixel-icon], .portal-rail-robot'
+const GF_SIDEBARS = '[data-slot="global-nav"], .portal-sidebar'
+const GF_LANDING = '[data-chat-surface][data-chat-landing="true"]'
+const GF_REGIONS = `${GF_SIDEBARS}, ${GF_LANDING}`
+const GF_POPUPS = '[data-slot="composer-completion-drawer"], [data-model-picker-portal], [data-radix-popper-content-wrapper], [role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]'
 const GF_SETTINGS_ROW_SELECTOR = '.settings-home-row, [data-tour="overlay-nav"]'
 const GF_SVG_NS = 'http://www.w3.org/2000/svg'
 const GF_SMIL_TAGS = new Set(['animate', 'animatetransform', 'animatemotion', 'set'])
@@ -2085,8 +2069,13 @@ function gentlefaceIcons(ctx) {
     for (const { svg } of mounted.values()) pauseAndResetSvg(svg)
   }
 
+  const inIconRegion = el => !!el.closest(GF_SIDEBARS) || (
+    !root.hasAttribute('data-route-covered') && !!el.closest(GF_LANDING) && !el.closest('[data-popped-out]')
+  )
+  const canAnimate = el => inIconRegion(el) && !el.closest(GF_POPUPS)
+
   const syncElement = el => {
-    if (!active || !el.isConnected) {
+    if (!active || !el.isConnected || !canAnimate(el)) {
       unmountSource(el)
       return
     }
@@ -2115,14 +2104,14 @@ function gentlefaceIcons(ctx) {
   }
 
   const scanSubtree = node => {
-    if (!(node instanceof Element)) return
+    if (!canAnimate(node)) return
     if (node.matches(GF_ICON_SELECTOR)) syncElement(node)
     for (const el of node.querySelectorAll(GF_ICON_SELECTOR)) syncElement(el)
   }
 
-  const sweepDisconnected = () => {
+  const sweepOutOfScope = () => {
     for (const [source, record] of mounted.entries()) {
-      if (!source.isConnected || !record.svg.isConnected) unmountSource(source)
+      if (!source.isConnected || !record.svg.isConnected || !canAnimate(source)) unmountSource(source)
     }
   }
 
@@ -2132,7 +2121,7 @@ function gentlefaceIcons(ctx) {
       pendingNodes.clear()
       return
     }
-    sweepDisconnected()
+    sweepOutOfScope()
     for (const node of pendingNodes) {
       if (node.isConnected) scanSubtree(node)
     }
@@ -2184,22 +2173,35 @@ function gentlefaceIcons(ctx) {
   const startBodyObserver = () => {
     if (bodyObserver || !document.body) return
     bodyObserver = new MutationObserver(records => {
-      let removed = false
+      let sweep = false
       for (const record of records) {
-        if (record.type === 'attributes' && record.target instanceof Element) {
-          if (record.target.matches(GF_ICON_SELECTOR) || mounted.has(record.target)) {
-            scheduleScan(record.target)
+        const target = record.target
+        if (!(target instanceof Element)) continue
+        if (record.type === 'attributes') {
+          if (record.attributeName === 'data-chat-landing' && target.hasAttribute('data-chat-surface')) {
+            scheduleScan(target)
+          } else if (mounted.has(target) || (target.matches(GF_ICON_SELECTOR) && canAnimate(target))) {
+            scheduleScan(target)
           }
           continue
         }
-        if (record.removedNodes.length) removed = true
+        if (target.closest(GF_POPUPS)) continue
+        const inRegion = inIconRegion(target)
+        if (!inRegion && target.closest('[data-chat-surface]')) continue
+        for (const node of record.removedNodes) {
+          if (!(node instanceof Element) || node.matches(GF_POPUPS) || node.hasAttribute('data-ultraviolet-gf')) continue
+          if (inRegion || node.matches(GF_REGIONS) || node.querySelector(GF_REGIONS)) sweep = true
+        }
         for (const node of record.addedNodes) {
-          if (node instanceof Element && !node.hasAttribute('data-ultraviolet-gf')) {
+          if (!(node instanceof Element) || node.matches(GF_POPUPS) || node.hasAttribute('data-ultraviolet-gf')) continue
+          if (inRegion || node.matches(GF_REGIONS)) {
             scheduleScan(node)
+          } else {
+            for (const region of node.querySelectorAll(GF_REGIONS)) scheduleScan(region)
           }
         }
       }
-      if (removed) {
+      if (sweep) {
         rafSync ||= requestAnimationFrame(flushPending)
       }
     })
@@ -2207,7 +2209,7 @@ function gentlefaceIcons(ctx) {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['class', 'data-pixel-icon', 'style', 'aria-label', 'aria-labelledby', 'role']
+      attributeFilter: ['class', 'data-pixel-icon', 'style', 'aria-label', 'aria-labelledby', 'role', 'data-chat-landing']
     })
   }
 
@@ -2219,11 +2221,17 @@ function gentlefaceIcons(ctx) {
 
   const syncTheme = () => {
     const nextActive = isUltraviolet(root.dataset.hermesTheme ?? '')
-    if (nextActive === active) return
+    if (nextActive === active) {
+      if (active) {
+        sweepOutOfScope()
+        for (const landing of document.querySelectorAll(GF_LANDING)) scanSubtree(landing)
+      }
+      return
+    }
     active = nextActive
     if (active) {
       startBodyObserver()
-      if (document.body) scanSubtree(document.body)
+      for (const region of document.querySelectorAll(GF_REGIONS)) scanSubtree(region)
     } else {
       cancelAnimationFrame(rafSync)
       rafSync = 0
@@ -2234,7 +2242,7 @@ function gentlefaceIcons(ctx) {
   }
 
   const rootObserver = new MutationObserver(syncTheme)
-  rootObserver.observe(root, { attributes: true, attributeFilter: ['data-hermes-theme'] })
+  rootObserver.observe(root, { attributes: true, attributeFilter: ['data-hermes-theme', 'data-route-covered'] })
 
   const off = [
     ctx.addEventListener(document, 'pointerover', onPointerOver),
