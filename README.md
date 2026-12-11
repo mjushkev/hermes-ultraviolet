@@ -2,6 +2,8 @@
 
 A custom fork of [Adolanium’s Ultramarine](https://github.com/Adolanium/hermes-ultramarine) with a pointer-reactive dithered backdrop, Gentleface icons that animate on hover, and translucent chat surfaces. The original wing, warm grays, and compact typography are still here. Pick any accent color to make it yours.
 
+Currently working on performance fixes.
+
 [Install Hermes Ultraviolet](#install) · [See what changed](#what-changed-in-this-fork)
 
 ![Hermes Ultraviolet’s new-chat screen with a violet dithered wing above the translucent composer](UV%20Media/New%20Chat%20UV.png)
