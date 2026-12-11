@@ -171,6 +171,7 @@ const TYPOGRAPHY = {
 // shell's own custom-skin rules sit at the same specificity as a plain scoped
 // rule, so this theme's rules carry :root twice to win without !important.
 const P = `:root:root[data-shell='portal'][data-custom-skin]:is([data-hermes-theme="${NAME}"], [data-hermes-theme^="${NAME}-accent-"])`
+const BACKDROP = `${P} body:has(> [data-ultraviolet-wing])`
 
 const CSS = `
 /* ═══ Variables only: the app's own knobs, no markup ═══════════════════════ */
@@ -291,6 +292,7 @@ ${P}.dark {
   --portal-stroke-field: #3A3A36;
 
   --portal-sidebar-background: ${DARK.sidebarBackground};
+  --ultraviolet-chats-backdrop-gain: 1.4;
   --portal-composer-fill: color-mix(in oklab, color-mix(in oklab, var(--portal-surface-brand) 16%, ${DARK.sidebarBackground}) 46%, transparent);
   --ultraviolet-user-bubble-fill: color-mix(in oklab, var(--portal-surface-brand) 60%, transparent);
   --portal-surface-card: ${DARK.card};
@@ -445,19 +447,40 @@ ${P} .ultraviolet-landing-target .ultraviolet-landing-agent {
   font-weight: 500;
 }
 
-/* The interactive dithered backdrop extends across the full workspace cover
-   (chats sidebar, chats title bar with tabs/window settings, and chat stage).
-   The wing itself anchors only to the new-chat landing so it disappears once a
-   chat is sent while the backdrop remains. Nothing is shown while a page
-   (Library, Settings, …) covers the chat. */
-${P}:not([data-route-covered]) [data-slot='layout-cover']:not([data-route-covered]) {
-  anchor-name: --ultraviolet-stage;
-  position: relative;
-  z-index: 1;
+/* One window-wide layer beneath the shell and its routes. Clear only their
+   base paint, not the cards, controls, or modal surfaces above it. */
+${BACKDROP} {
+  isolation: isolate;
 }
-${P}:not([data-route-covered]) [data-slot='layout-cover']:not([data-route-covered]) .portal-sidebar {
+${BACKDROP} :is([data-slot='sidebar-wrapper'], [data-contrib-shell], [data-slot='global-nav'], [data-chat-surface], [data-slot='page-toolbar'], [data-slot='developer-rail'], [data-overlay-surface][data-page-surface]),
+${BACKDROP} [data-tree-group]:not([data-pane-host], [data-composer-owner]),
+${BACKDROP} [data-overlay-surface][data-page-surface] > div > [data-glass-raised] {
+  background: transparent;
+}
+/* Blur the same backdrop behind Chats, including the machine and agent groups
+   whose sticky headers otherwise paint an opaque grey layer over it. */
+${BACKDROP} .portal-sidebar {
+  --portal-sidebar-background: transparent;
+  --portal-sidebar-machine-fill: transparent;
+  --portal-sidebar-agent-fill: transparent;
+  --portal-sidebar-agent-fill-open: transparent;
+  background: transparent;
+  backdrop-filter: blur(2px) brightness(var(--ultraviolet-chats-backdrop-gain, 1));
+}
+${BACKDROP} :is([data-page-surface], [data-zone-page]) :is(.page-sidebar-panel, [data-tour='overlay-nav']),
+${BACKDROP} [data-tree-group]:not([data-pane-host], [data-composer-owner]):is([data-zone-pane='files'], [data-zone-pane='review'], [data-zone-pane^='preview-tile']) {
   background: color-mix(in srgb, var(--portal-sidebar-background) 38%, transparent);
 }
+/* Match the host's rail offset to the visual width, without changing its
+   expanded width, native-control minimum, or button hit areas. */
+${P}[data-global-nav-collapsed='true'] {
+  --portal-rail-width: 74px !important;
+}
+${P}[data-global-nav-collapsed='true'] [data-slot='global-nav'][data-collapsed='true'] {
+  max-inline-size: var(--portal-rail-width);
+  padding-inline: .5625rem;
+}
+/* The illustration is still clipped to the new-chat landing. */
 ${P}:not([data-route-covered]) [data-chat-surface][data-chat-landing='true'] {
   anchor-name: --ultraviolet-wing-stage;
 }
@@ -1002,22 +1025,18 @@ function wingPalette() {
   }
 }
 
-// The plugin's own elements, in <body>; none is put inside the app's markup.
-// The theme's CSS names the new chat and its composer as CSS anchors
-// (--ultraviolet-stage, --ultraviolet-composer), and these follow them by CSS
-// anchor positioning, so the script never looks up the app's markup to place
-// them. With no new chat on screen the anchors are gone and both are 0x0.
+// The plugin's own elements live in <body>. CSS anchors track only the wing's
+// landing and composer boxes; the shared backdrop follows the viewport.
 const anchored = name =>
   `position:fixed;position-anchor:${name};left:anchor(left,0px);top:anchor(top,0px);` +
   'width:anchor-size(width,0px);height:anchor-size(height,0px);pointer-events:none;'
 
 function createWing(ctx) {
-  // Over the new chat's stage and under the app's popovers and dialogs. It
-  // prints only ink, and keeps the composer clear (see the shader).
+  // The body isolates this ink layer below the app but above the window base.
   const layer = document.createElement('div')
   layer.setAttribute('aria-hidden', 'true')
   layer.dataset.ultravioletWing = ''
-  layer.style.cssText = `${anchored('--ultraviolet-stage')}z-index:0;border-radius:var(--portal-radius-frame,8px);overflow:hidden;opacity:0;transition:opacity .5s ease;`
+  layer.style.cssText = 'position:fixed;inset:0;z-index:-1;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .5s ease;'
   // An empty box on the composer, to read its place from.
   const dock = document.createElement('div')
   dock.setAttribute('aria-hidden', 'true')
@@ -1131,7 +1150,7 @@ function createWing(ctx) {
     gl.uniform1i(at.uArt, 0)
   }
 
-  // Size the canvas to any visible chat stage, and the wing to the new-chat
+  // Size the canvas to the window, and the wing to the new-chat
   // composer only while on the new-chat landing.
   const measure = () => {
     const box = layer.getBoundingClientRect()
@@ -1204,7 +1223,11 @@ function createWing(ctx) {
     // On real elapsed time, so the stir has settled after a stall too.
     pointer.speed *= Math.pow(0.08, elapsed)
 
-    if (layout) wingVis = 1
+    if (document.documentElement.hasAttribute('data-route-covered')) {
+      // Keep the viewport backdrop, but never fade the old wing through a page.
+      layout = lastWingLayout = null
+      wingVis = 0
+    } else if (layout) wingVis = 1
     else wingVis = still ? 0 : Math.max(0, wingVis - dt * 3.5)
 
     const wLayout = layout || (wingVis > 0.001 ? lastWingLayout : null)
@@ -1560,7 +1583,7 @@ function wingBackdrop(ctx) {
   const observer = new MutationObserver(() => {
     pending ||= requestAnimationFrame(sync)
   })
-  observer.observe(root, { attributes: true, attributeFilter: ['data-hermes-theme', 'data-shell', 'class', 'style', 'data-portal-accent'] })
+  observer.observe(root, { attributes: true, attributeFilter: ['data-hermes-theme', 'data-shell', 'class', 'style', 'data-portal-accent', 'data-route-covered'] })
   sync()
 
   return () => {

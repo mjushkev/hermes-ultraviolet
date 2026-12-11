@@ -32,7 +32,7 @@ Use a current version of [Hermes Desktop](https://hermes-agent.nousresearch.com/
 
 | Area | Changes |
 | --- | --- |
-| **Backdrop and wing** | The dithered backdrop runs behind the chat, sidebar, and title bar. A low-contrast wave moves through it, and the pointer leaves a soft, continuous trail instead of ripples. The wing stays in the new-chat area and fades out when the conversation starts; the backdrop stays. |
+| **Backdrop and wing** | One dithered backdrop spans the redesigned window, including the navigation rail, title bar, chat, and settings pages. A low-contrast wave moves through it, and the pointer leaves a soft trail. The wing stays in the new-chat area and fades out when the conversation starts; the backdrop stays. |
 | **New chat** | A compact **Device / Agent** line replaces the welcome greeting above the composer. |
 | **Composer** | A lightly accent-tinted, translucent surface replaces the dark shadow and the cutout in the backdrop. The placeholder and typed text share the same size, 1 pt below the app default, and scale together. The Git project row has a clearer divider and spacing. The send and dictate icons are larger and better centered. |
 | **Messages and selection** | Your message bubbles are translucent with background blur. Sticky prompts lose the opaque shadow underneath. Selected chats and navigation rows use a solid accent fill. |
